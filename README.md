@@ -29,7 +29,7 @@ links. Files disappear when they expire or when their download limit is reached.
 | -------- | ----------------------------------------------------------------- |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Lucide React           |
 | Backend  | Node.js, Express 5, TypeScript, better-sqlite3, Multer, Zod        |
-| Tooling  | npm workspaces, concurrently, tsx, Vitest, Supertest               |
+| Tooling  | npm workspaces, concurrently, tsx, Vitest, Supertest, Playwright   |
 
 ## Project structure
 
@@ -58,6 +58,8 @@ DeadDrop/
 │   │   ├── app.ts            # Express app factory
 │   │   └── index.ts          # Startup, cleanup timer, graceful shutdown
 │   └── tests/                # API and lifecycle tests
+├── tests/e2e/                # Playwright browser tests
+├── playwright.config.ts      # E2E runner configuration
 ├── storage/                  # Private uploads (gitignored, created at runtime)
 ├── .env.example
 └── package.json              # Workspace scripts
@@ -68,6 +70,7 @@ DeadDrop/
 - Node.js 20 or newer (tested on Node 24)
 - npm 10 or newer
 - A platform with a `better-sqlite3` prebuild or build toolchain
+- Google Chrome for the browser E2E suite (or run `npx playwright install chrome`)
 
 ## Getting started
 
@@ -91,6 +94,7 @@ project root. Both are created automatically and ignored by Git.
 | `npm run build`     | Typecheck and build the server (`server/dist`) and client (`client/dist`) |
 | `npm start`         | Run the compiled server; serves `client/dist` when it exists          |
 | `npm test`          | Run the server test suite with Vitest                                 |
+| `npm run test:e2e`  | Build the app, then run the Playwright browser tests in Chrome        |
 | `npm run typecheck` | Typecheck both workspaces                                             |
 
 ### Production
@@ -265,6 +269,8 @@ are parameterized. Files are stored on disk only; SQLite holds metadata only.
 
 ## Tests
 
+### API and lifecycle tests
+
 ```bash
 npm test
 ```
@@ -275,6 +281,21 @@ enforcement, unlimited transfers, concurrent limit enforcement, cleanup, orphan-
 missing-file handling, HEAD requests, interrupted-download accounting, malformed and oversized
 JSON bodies, rate limiting, CORS, and the storage-directory safety check. Tests use isolated
 temporary databases and storage directories.
+
+### Browser end-to-end test
+
+```bash
+npm run test:e2e
+```
+
+This builds the server and client, starts the compiled server on a free port with a temporary
+SQLite database and storage directory, and drives the real UI in headless Chrome: upload a file,
+read the generated retrieval code, look the transfer up on the receive page with a lowercase code,
+download the file, verify its bytes, and confirm the limit is spent and the stored file removed.
+The server and temporary files are cleaned up afterwards. No dev server needs to be running.
+
+Playwright is configured with `channel: 'chrome'`, so it uses the Google Chrome already installed
+on the machine. On a machine without Chrome, run `npx playwright install chrome` first.
 
 ## Limitations
 
