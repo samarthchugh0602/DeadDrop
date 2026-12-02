@@ -93,8 +93,11 @@ export function mimeMatches(declared: string, detected: string | null): boolean 
   return normalized.split('/')[0] === detected.split('/')[0];
 }
 
-export function safeUnlink(filePath: string): void {
-  fs.unlink(filePath).catch(() => {
+/** Removes a file, ignoring errors. Awaiting keeps cleanup deterministic. */
+export async function safeUnlink(filePath: string): Promise<void> {
+  try {
+    await fs.unlink(filePath);
+  } catch {
     /* already gone */
-  });
+  }
 }

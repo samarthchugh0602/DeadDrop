@@ -24,7 +24,17 @@ async function runCleanup(): Promise<void> {
       console.log(`[deaddrop] Cleaned up ${removed} expired transfer(s)`);
     }
   } catch (error) {
-    console.error('[deaddrop] Cleanup failed:', error);
+    console.error('[deaddrop] Expired-transfer cleanup failed:', error);
+  }
+
+  try {
+    // Partial or unrecorded uploads can survive a disconnect or crash.
+    const orphans = await transferService.cleanupOrphanFiles();
+    if (orphans > 0) {
+      console.log(`[deaddrop] Removed ${orphans} orphaned upload(s)`);
+    }
+  } catch (error) {
+    console.error('[deaddrop] Orphan cleanup failed:', error);
   }
 }
 

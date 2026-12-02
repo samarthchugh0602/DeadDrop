@@ -13,7 +13,7 @@ import {
   type DownloadLimit,
   type TransferCreated,
 } from '../types/transfer';
-import { formatBytes, formatRelative } from '../utils/format';
+import { formatBytes } from '../utils/format';
 
 interface SendPageProps {
   onNavigate: (route: Route) => void;
@@ -23,6 +23,8 @@ const DOWNLOAD_OPTIONS: Array<Option<DownloadLimit>> = DOWNLOAD_LIMITS.map((valu
   value,
   label: value === 'unlimited' ? 'Unlimited' : `${value} download${value === 1 ? '' : 's'}`,
 }));
+
+const DEFAULT_EXPIRATION_MS = 24 * 60 * 60 * 1000;
 
 export function SendPage({ onNavigate }: SendPageProps) {
   const [file, setFile] = useState<File | null>(null);
@@ -112,16 +114,18 @@ export function SendPage({ onNavigate }: SendPageProps) {
               disabled={uploading}
             />
 
-            {error ? <Alert title="Upload failed">{error}</Alert> : null}
+            {error ? (
+              <Alert title={file ? 'Upload failed' : 'File not accepted'}>{error}</Alert>
+            ) : null}
           </div>
 
           <div className="space-y-6 border-t border-line p-6 sm:p-8">
             <OptionGroup
               legend="Expires after"
               hint={
-                expiresIn === 24 * 60 * 60 * 1000
+                expiresIn === DEFAULT_EXPIRATION_MS
                   ? 'Default: 24 hours'
-                  : formatRelative(Date.now() + expiresIn)
+                  : `Available for ${EXPIRATION_OPTIONS.find((option) => option.value === expiresIn)?.label.toLowerCase() ?? 'the selected time'}`
               }
               options={EXPIRATION_OPTIONS.map((option) => ({
                 value: option.value,

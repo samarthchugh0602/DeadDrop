@@ -16,7 +16,8 @@ links. Files disappear when they expire or when their download limit is reached.
 - Download limits: 1 (default), 3, 5, 10, or unlimited
 - Server-enforced expiration and download accounting (unlimited is stored as `NULL`, not a large number)
 - Downloads counted atomically so concurrent requests cannot exceed a limit
-- Periodic cleanup plus on-request expiration checks
+- The stored file is deleted as soon as its final allowed download completes
+- Periodic cleanup of expired transfers and orphaned files, plus on-request expiration checks
 - Files stored under random internal names outside the public web root
 - Rate limiting, strict request validation, CORS allow-listing, and safe response headers
 - Responsive dark UI built with Tailwind CSS and Lucide icons
@@ -112,6 +113,7 @@ Copy `.env.example` to `.env` at the project root. All variables are optional.
 | `PORT`                   | `4000`                   | API port                                                           |
 | `HOST`                   | `0.0.0.0`                | Bind address                                                       |
 | `NODE_ENV`               | `development`            | Environment label                                                  |
+| `TRUST_PROXY`            | unset (`false`)          | Express `trust proxy`: `true` or a hop count such as `1` behind a reverse proxy |
 | `CORS_ORIGINS`           | `http://localhost:5173`  | Comma-separated allowed browser origins                            |
 | `DATABASE_PATH`          | `data/deaddrop.db`       | SQLite file, relative to `server/` unless absolute                 |
 | `STORAGE_DIR`            | `../storage`             | Private upload directory, relative to `server/` unless absolute    |
@@ -192,7 +194,10 @@ Possible errors: `400 INVALID_CODE`, `404 NOT_FOUND`, `410 EXPIRED`, `429 RATE_L
 
 Streams the file as an attachment with `Cache-Control: no-store` and
 `X-Content-Type-Options: nosniff`. One download slot is reserved atomically before the stream
-starts; if the stream fails, the slot is released. Only successful downloads are counted.
+starts; if the stream fails, the slot is released. Only successful downloads are counted. When the
+final allowed download completes, the stored file is deleted immediately (the metadata row stays
+until expiry so later requests still return `DOWNLOAD_LIMIT_REACHED`). A `HEAD` request returns the
+same disposition headers without consuming a download.
 
 Possible errors: `400 INVALID_CODE`, `404 NOT_FOUND`, `410 EXPIRED`,
 `410 DOWNLOAD_LIMIT_REACHED`, `410 FILE_MISSING`, `429 RATE_LIMITED`.
@@ -241,9 +246,14 @@ are parameterized. Files are stored on disk only; SQLite holds metadata only.
   are rejected. This is a sanity check, not antivirus.
 - Stored filenames are random and never derived from user input. Path resolution is confined to the
   storage directory. Original filenames are sanitized and used only in `Content-Disposition`.
-- The storage directory is outside `client/dist` and is never mounted as static middleware.
+- The storage directory is outside `client/dist` and is never mounted as static middleware; the
+  server refuses to start if `STORAGE_DIR` points inside the served frontend build.
 - Download limits and expiration are always checked server-side. The counter update is guarded by a
   conditional `UPDATE ... WHERE download_count < max_downloads`, preventing races.
+- The cleanup sweep also removes unreferenced files older than one hour, so an interrupted upload
+  or a crash between the disk write and the database insert cannot leave a file behind forever.
+- `TRUST_PROXY` is off by default. When running behind a proxy, set it to the hop count so rate
+  limiting uses the real client IP rather than the proxy address.
 - Rate limiting is in-memory and per-process. It is appropriate for a single instance; a
   multi-instance deployment should use a shared store.
 - **DeadDrop is not end-to-end encrypted.** Files are stored temporarily on the server, and the
@@ -258,13 +268,19 @@ npm test
 
 The suite covers the health endpoint, uploads, invalid and oversized uploads, MIME mismatch,
 metadata retrieval, case normalization, successful downloads, expired transfers, download-limit
-enforcement, unlimited transfers, concurrent limit enforcement, cleanup, and missing-file handling.
-Tests use isolated temporary databases and storage directories.
+enforcement, unlimited transfers, concurrent limit enforcement, cleanup, orphan-file cleanup,
+missing-file handling, HEAD requests, interrupted-download accounting, malformed and oversized
+JSON bodies, rate limiting, CORS, and the storage-directory safety check. Tests use isolated
+temporary databases and storage directories.
 
 ## Limitations
 
 - Single-node design: SQLite + local disk + in-memory rate limits.
 - No virus scanning, previews, encryption at rest, or user accounts.
 - No destructive delete endpoint by design (see API notes).
-- Expiration cleanup runs on an interval and on access, so disk usage can lag by up to the cleanup
-  interval for transfers that are never requested again.
+- Expiration cleanup runs on an interval and on access, so metadata for transfers that are never
+  requested again can linger for up to the cleanup interval. Files whose download limit is reached
+  are deleted immediately after the final download.
+- Rate limiting is per process and in memory, so a multi-instance deployment needs a shared store.
+- The browser UI does not poll transfers; a displayed transfer can expire while the page is open,
+  and the download button then reports the server's error.

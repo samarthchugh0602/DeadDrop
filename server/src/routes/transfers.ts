@@ -38,6 +38,7 @@ export function createTransfersRouter({
   });
 
   router.post('/', uploadLimiter, upload.single('file'), async (req, res, next) => {
+    let persisted = false;
     try {
       if (!req.file) {
         throw new AppError(400, 'NO_FILE', 'Choose a file to upload.');
@@ -45,7 +46,6 @@ export function createTransfersRouter({
 
       const parsed = uploadFieldsSchema.safeParse(req.body);
       if (!parsed.success) {
-        safeUnlink(req.file.path);
         throw new AppError(
           400,
           'BAD_REQUEST',
@@ -57,7 +57,6 @@ export function createTransfersRouter({
       const detectedType = await detectMimeType(req.file.path);
 
       if (!mimeMatches(declaredType, detectedType)) {
-        safeUnlink(req.file.path);
         throw new AppError(
           415,
           'INVALID_FILE_TYPE',
@@ -76,11 +75,14 @@ export function createTransfersRouter({
         expiresInMs: parsed.data.expiresIn,
         maxDownloads: parsed.data.maxDownloads,
       });
+      persisted = true;
 
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json(transfer);
     } catch (error) {
-      if (req.file) safeUnlink(req.file.path);
+      // Clean up the stored upload unless the transfer was recorded, so a
+      // failed response never leaves an orphaned file behind.
+      if (req.file && !persisted) await safeUnlink(req.file.path);
       next(error);
     }
   });
@@ -103,6 +105,19 @@ export function createTransfersRouter({
       const code = readCode(req.params.code);
       if (!code) throw invalidCode();
 
+      // Express serves HEAD through GET handlers. Answer HEAD with the same
+      // headers as GET but never reserve a slot, so link checkers and bots
+      // cannot consume someone's download limit.
+      if (req.method === 'HEAD') {
+        const { row } = await transferService.inspectDownload(code);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', row.mime_type);
+        res.setHeader('Content-Length', String(row.file_size));
+        res.status(200).end();
+        return;
+      }
+
       const { row, filePath } = await transferService.reserveDownload(code);
 
       res.setHeader('Cache-Control', 'no-store');
@@ -110,15 +125,21 @@ export function createTransfersRouter({
       res.setHeader('Content-Type', row.mime_type);
 
       res.download(filePath, row.original_name, (error) => {
-        if (!error) return;
+        if (error) {
+          // The response could not be completed, so give the slot back.
+          transferService.releaseDownload(row.id);
 
-        transferService.releaseDownload(row.id);
-
-        if (!res.headersSent) {
-          next(error);
-        } else {
-          console.error('[deaddrop] Download stream failed:', error.message);
+          if (!res.headersSent) {
+            next(error);
+          } else {
+            console.error('[deaddrop] Download stream failed:', error.message);
+          }
+          return;
         }
+
+        void transferService.completeDownload(row.id).catch((completeError: unknown) => {
+          console.error('[deaddrop] Post-download cleanup failed:', completeError);
+        });
       });
     } catch (error) {
       next(error);

@@ -113,17 +113,23 @@ export class TransferService {
   }
 
   /**
-   * Atomically reserves one download slot. The file is checked before the
-   * counter is incremented, and the increment is guarded by a conditional
-   * UPDATE so concurrent requests cannot exceed the limit.
+   * Validates that a transfer can be downloaded right now without reserving a
+   * slot. Used for HEAD requests, which must not consume a download.
+   *
+   * The limit is checked before the file so an exhausted transfer reliably
+   * reports `DOWNLOAD_LIMIT_REACHED` even after its file has been removed.
    */
-  async reserveDownload(code: string): Promise<ReservedTransfer> {
+  async inspectDownload(code: string): Promise<ReservedTransfer> {
     const row = this.findByCode(code);
     if (!row) throw notFound();
 
     if (row.expires_at <= Date.now()) {
       await this.removeTransfer(row);
       throw expired();
+    }
+
+    if (row.max_downloads !== null && row.download_count >= row.max_downloads) {
+      throw limitReached();
     }
 
     const filePath = resolveStoredPath(this.storageDir, row.stored_name);
@@ -135,16 +141,24 @@ export class TransferService {
       throw fileMissing();
     }
 
+    return { row, filePath };
+  }
+
+  /**
+   * Atomically reserves one download slot. The file is checked before the
+   * counter is incremented, and the increment is guarded by a conditional
+   * UPDATE so concurrent requests cannot exceed the limit.
+   */
+  async reserveDownload(code: string): Promise<ReservedTransfer> {
+    const { filePath } = await this.inspectDownload(code);
+
     const reserve = this.db.transaction((): TransferRow => {
       const current = this.db
         .prepare<[string], TransferRow>('SELECT * FROM transfers WHERE code = ?')
         .get(code);
       if (!current) throw notFound();
 
-      if (current.expires_at <= Date.now()) {
-        this.db.prepare('DELETE FROM transfers WHERE id = ?').run(current.id);
-        throw expired();
-      }
+      if (current.expires_at <= Date.now()) throw expired();
 
       if (current.max_downloads !== null && current.download_count >= current.max_downloads) {
         throw limitReached();
@@ -165,6 +179,25 @@ export class TransferService {
     });
 
     return { row: reserve(), filePath };
+  }
+
+  /**
+   * Called after a download has been delivered. When the limit has now been
+   * reached the stored file is deleted immediately; the metadata row is kept
+   * until expiry so later requests still return DOWNLOAD_LIMIT_REACHED.
+   */
+  async completeDownload(transferId: number): Promise<void> {
+    const row = this.db
+      .prepare<[number], TransferRow>('SELECT * FROM transfers WHERE id = ?')
+      .get(transferId);
+
+    if (!row || row.max_downloads === null || row.download_count < row.max_downloads) return;
+
+    try {
+      await fs.unlink(resolveStoredPath(this.storageDir, row.stored_name));
+    } catch {
+      /* already gone */
+    }
   }
 
   /** Gives a reserved slot back when the response could not be completed. */
@@ -198,6 +231,52 @@ export class TransferService {
       await this.removeTransfer(row);
     }
     return rows.length;
+  }
+
+  /**
+   * Removes files in the storage directory that no transfer references, such
+   * as partial uploads left by a disconnected client or a crash between the
+   * disk write and the database insert. Files newer than `graceMs` are kept so
+   * an in-flight upload is never deleted.
+   */
+  async cleanupOrphanFiles(graceMs = 60 * 60 * 1000, now = Date.now()): Promise<number> {
+    let entries: string[];
+    try {
+      entries = await fs.readdir(this.storageDir);
+    } catch {
+      return 0;
+    }
+    if (entries.length === 0) return 0;
+
+    const known = new Set(
+      this.db
+        .prepare<[], { stored_name: string }>('SELECT stored_name FROM transfers')
+        .all()
+        .map((row) => row.stored_name),
+    );
+
+    let removed = 0;
+    for (const name of entries) {
+      if (known.has(name)) continue;
+
+      let filePath: string;
+      try {
+        filePath = resolveStoredPath(this.storageDir, name);
+      } catch {
+        continue;
+      }
+
+      try {
+        const stat = await fs.stat(filePath);
+        if (!stat.isFile() || now - stat.mtimeMs < graceMs) continue;
+        await fs.unlink(filePath);
+        removed += 1;
+      } catch {
+        /* file disappeared or could not be read; try again next sweep */
+      }
+    }
+
+    return removed;
   }
 }
 

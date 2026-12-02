@@ -98,8 +98,19 @@ export function uploadTransfer(
       }
 
       if (xhr.status >= 200 && xhr.status < 300) {
+        const created = body as Partial<TransferCreated> | null;
+        if (!created || typeof created.code !== 'string') {
+          reject(
+            new ApiError(
+              0,
+              'BAD_RESPONSE',
+              'The server returned an unexpected response. Please try again.',
+            ),
+          );
+          return;
+        }
         onProgress?.(100);
-        resolve(body as TransferCreated);
+        resolve(created as TransferCreated);
         return;
       }
 

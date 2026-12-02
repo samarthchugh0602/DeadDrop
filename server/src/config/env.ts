@@ -26,6 +26,8 @@ export interface AppConfig {
   cleanupIntervalMs: number;
   rateLimit: RateLimitConfig;
   clientDistDir: string;
+  /** Express `trust proxy` setting. Off unless the app runs behind a proxy. */
+  trustProxy: boolean | number;
 }
 
 function readInt(
@@ -46,6 +48,21 @@ function readInt(
 function resolvePath(env: NodeJS.ProcessEnv, key: string, fallback: string): string {
   const raw = env[key]?.trim() || fallback;
   return path.isAbsolute(raw) ? raw : path.resolve(serverRoot, raw);
+}
+
+/**
+ * `TRUST_PROXY` accepts `false`/`0` (default, direct connections),
+ * `true` (trust the whole chain), or a hop count such as `1`.
+ */
+function readTrustProxy(env: NodeJS.ProcessEnv): boolean | number {
+  const raw = env.TRUST_PROXY?.trim();
+  if (!raw || raw === '0' || raw.toLowerCase() === 'false') return false;
+  if (raw.toLowerCase() === 'true') return true;
+  const hops = Number(raw);
+  if (!Number.isInteger(hops) || hops < 1 || hops > 10) {
+    throw new Error('Invalid TRUST_PROXY: expected false, true, or a hop count between 1 and 10');
+  }
+  return hops;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -69,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       retrievals: readInt(env, 'RATE_LIMIT_RETRIEVALS', 120),
     },
     clientDistDir: path.join(projectRoot, 'client', 'dist'),
+    trustProxy: readTrustProxy(env),
   };
 }
 

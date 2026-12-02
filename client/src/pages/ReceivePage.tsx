@@ -189,7 +189,6 @@ export function ReceivePage() {
               autoCapitalize="characters"
               spellCheck={false}
               inputMode="text"
-              maxLength={CODE_LENGTH}
               placeholder="ABC234"
               aria-describedby="code-help"
               onChange={(event) =>

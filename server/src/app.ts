@@ -16,9 +16,29 @@ export interface AppDependencies {
   transferService: TransferService;
 }
 
+function isInsideDirectory(parent: string, child: string): boolean {
+  const relative = path.relative(path.resolve(parent), path.resolve(child));
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+/**
+ * Uploads must never sit inside the statically served frontend build, or they
+ * would become downloadable at a predictable URL.
+ */
+export function assertStorageOutsideClientDist(config: AppConfig): void {
+  if (isInsideDirectory(config.clientDistDir, config.storageDir)) {
+    throw new Error(
+      'STORAGE_DIR must not be inside the client build directory (client/dist). Choose a private directory.',
+    );
+  }
+}
+
 export function createApp({ config, db, transferService }: AppDependencies): Express {
+  assertStorageOutsideClientDist(config);
+
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');

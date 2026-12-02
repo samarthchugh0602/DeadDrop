@@ -31,6 +31,7 @@ export function createTestContext(overrides: Partial<AppConfig> = {}): TestConte
     cleanupIntervalMs: 60_000,
     rateLimit: { windowMs: 60_000, uploads: 1_000, retrievals: 1_000 },
     clientDistDir: path.join(tempDir, 'no-client-build'),
+    trustProxy: false,
     ...overrides,
   };
 
