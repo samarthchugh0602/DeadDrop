@@ -312,7 +312,7 @@ describe('request validation', () => {
       .send(JSON.stringify({ padding: 'x'.repeat(20_000) }));
 
     expect(response.status).toBe(413);
-    expect(response.body.error.code).toBe('FILE_TOO_LARGE');
+    expect(response.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 
   it('rejects uploads above the configured rate limit', async () => {

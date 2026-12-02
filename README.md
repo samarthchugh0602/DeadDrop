@@ -136,6 +136,9 @@ All responses are JSON except file downloads. Errors use a consistent shape:
 { "error": { "code": "NOT_FOUND", "message": "Transfer not found." } }
 ```
 
+Malformed JSON bodies return `400 BAD_REQUEST`; JSON bodies over the 16 KB parser limit return
+`413 PAYLOAD_TOO_LARGE`.
+
 ### `GET /api/health`
 
 ```json
@@ -197,7 +200,7 @@ Streams the file as an attachment with `Cache-Control: no-store` and
 starts; if the stream fails, the slot is released. Only successful downloads are counted. When the
 final allowed download completes, the stored file is deleted immediately (the metadata row stays
 until expiry so later requests still return `DOWNLOAD_LIMIT_REACHED`). A `HEAD` request returns the
-same disposition headers without consuming a download.
+file metadata headers without consuming a download.
 
 Possible errors: `400 INVALID_CODE`, `404 NOT_FOUND`, `410 EXPIRED`,
 `410 DOWNLOAD_LIMIT_REACHED`, `410 FILE_MISSING`, `429 RATE_LIMITED`.

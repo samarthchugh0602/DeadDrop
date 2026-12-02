@@ -5,6 +5,7 @@ export type ErrorCode =
   | 'INVALID_DOWNLOAD_LIMIT'
   | 'NO_FILE'
   | 'FILE_TOO_LARGE'
+  | 'PAYLOAD_TOO_LARGE'
   | 'INVALID_FILE_TYPE'
   | 'NOT_FOUND'
   | 'EXPIRED'

@@ -105,8 +105,8 @@ export function createTransfersRouter({
       const code = readCode(req.params.code);
       if (!code) throw invalidCode();
 
-      // Express serves HEAD through GET handlers. Answer HEAD with the same
-      // headers as GET but never reserve a slot, so link checkers and bots
+      // Express serves HEAD through GET handlers. Answer HEAD with the file
+      // metadata headers but never reserve a slot, so link checkers and bots
       // cannot consume someone's download limit.
       if (req.method === 'HEAD') {
         const { row } = await transferService.inspectDownload(code);

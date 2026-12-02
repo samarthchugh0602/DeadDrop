@@ -67,7 +67,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (status !== null) {
     if (status === 413) {
       res.status(413).json({
-        error: { code: 'FILE_TOO_LARGE', message: 'The request body is too large.' },
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' },
       });
       return;
     }
