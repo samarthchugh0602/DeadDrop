@@ -25,6 +25,9 @@ npm-debug.log*
 
 # Test output
 coverage/
+test-results/
+playwright-report/
+blob-report/
 
 # Editor / OS
 .DS_Store
