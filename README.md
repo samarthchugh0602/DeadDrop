@@ -6,7 +6,7 @@ DeadDrop is a temporary file-sharing application. Upload a file, get a random si
 retrieval code, and share that code with the recipient. No accounts, no profiles, no long-lived
 links. Files disappear when they expire or when their download limit is reached.
 
-![Stack](https://img.shields.io/badge/stack-React%20%2B%20Express%20%2B%20SQLite-8B5CF6)
+![Stack](https://img.shields.io/badge/stack-React%20%2B%20Express%20%2B%20SQLite-8B5CF6)        [![SecretShield](https://github.com/samarthchugh0602/DeadDrop/actions/workflows/secretshield.yml/badge.svg)](https://github.com/samarthchugh0602/DeadDrop/actions/workflows/secretshield.yml)
 
 ## Features
 
